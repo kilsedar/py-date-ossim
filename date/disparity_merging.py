@@ -75,8 +75,8 @@ class DisparityMerging:
             rotation_matrix[1, 2] += (bbox_h / 2.0) - center[1]
 
             # Apply the affine warp to both arrays
-            self.reference_array = cv2.warpAffine(self.reference_array, rotation_matrix, (bbox_w, bbox_h), flags=cv2.INTER_NEAREST)
-            self.target_array = cv2.warpAffine(self.target_array, rotation_matrix, (bbox_w, bbox_h), flags=cv2.INTER_NEAREST)
+            self.reference_array = cv2.warpAffine(self.reference_array, rotation_matrix, (bbox_w, bbox_h))
+            self.target_array = cv2.warpAffine(self.target_array, rotation_matrix, (bbox_w, bbox_h))
 
             os.makedirs("/opt/data/ossim/output/rotated_ortho_images/", exist_ok=True)
             cv2.imwrite(f"/opt/data/ossim/output/rotated_ortho_images/rotated_ortho_image_level_{level}_pair_{n}_reference_{pair.id_reference}.png", self.reference_array)
