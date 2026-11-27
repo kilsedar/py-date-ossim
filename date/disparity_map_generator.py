@@ -10,6 +10,7 @@ from .stereo_pair import StereoPair
 class DisparityMapGenerator:
     def __init__(self):
         self.disp_array: np.ndarray | None = None
+        self.disp_float64: np.ndarray | None = None
         self.final_disp: np.ndarray | None = None     
 
 
@@ -23,7 +24,7 @@ class DisparityMapGenerator:
         sad_window_size = 5 # This must be an odd number, typically 3, 5, or 7 (used in place of the block size in P1 and P2 calculation as well)
         p1 = 8 * cn * sad_window_size * sad_window_size # P1 and P2 control the smoothness of the disparity map 
         p2 = 40 * cn * sad_window_size * sad_window_size # P2 must be larger than P1
-        min_disp = -2 # Even -3 produces negative values in the final DSM (when numDisparities = 16, resampling size = 1 m)
+        min_disp = -8 # Even -3 produces negative values in the final DSM (when numDisparities = 16, resampling size = 1 m)
 
         sgbm = cv2.StereoSGBM_create(
             minDisparity=min_disp, # This can be negative, with a conversion factor of 1, use -16*2 (search start) 
@@ -44,30 +45,16 @@ class DisparityMapGenerator:
         # sgbm.compute returns an array of type int16, where values are multiplied by 16 
         self.disp_array = sgbm.compute(reference_array, target_array)
 
+        print("Dense matching step is complete.")
+
+        disp_float32 = self.disp_array.astype(np.float32) / 16.0
+
         # Save the sub-pixel disparity map
         os.makedirs("/opt/data/ossim/output/disparity_maps/", exist_ok=True)
         float_disp_name = f"1_float_disparity_level_{level}_reference_{stereo_pair.id_reference}_target_{stereo_pair.id_target}.tif"
-        cv2.imwrite("/opt/data/ossim/output/disparity_maps/"+float_disp_name, self.disp_array)
+        cv2.imwrite("/opt/data/ossim/output/disparity_maps/"+float_disp_name, disp_float32)
 
         print(f"Float disparity maps are saved!\n")
-
-        # Normalize the disparity to 8-bit (0-255) for visual debugging
-        # min_val, max_val, _, _ = cv2.minMaxLoc(self.disp_array) # Martina's solution
-        valid_pixels = self.disp_array[self.disp_array > (min_disp - 0.5) * 16]
-        min_val = np.percentile(valid_pixels, 5)
-        max_val = np.percentile(valid_pixels, 95) 
-
-        diff = max_val - min_val
-        scale = 255.0 / diff if diff > 0 else 1.0
-        
-        # Create the 8-bit visualization array
-        disp_array_uint8 = np.clip((self.disp_array - min_val) * scale, 0, 255).astype(np.uint8)
-        
-        # Save the visualized disparity
-        sgbm_disp_name = f"2_uint8_disparity_level_{level}_reference_{stereo_pair.id_reference}_target_{stereo_pair.id_target}.tif"
-        cv2.imwrite("/opt/data/ossim/output/disparity_maps/"+sgbm_disp_name, disp_array_uint8)
-
-        print("Dense matching step is complete.")
 
         # Calculate rotation center (cols/2.0, rows/2.0)
         center = (self.disp_array.shape[1] / 2.0, self.disp_array.shape[0] / 2.0)
@@ -87,7 +74,7 @@ class DisparityMapGenerator:
         rotation_matrix[1, 2] += (bbox_h / 2.0) - center[1]
 
         # Rotate the disparity map
-        # I used INTER_NEAREST instead of INTER_LINEAR default value
+        # I use INTER_NEAREST instead of INTER_LINEAR default value
         self.disp_array = cv2.warpAffine(self.disp_array, rotation_matrix, (bbox_w, bbox_h), flags=cv2.INTER_NEAREST)
 
         # Find the top-left offset to crop out the original, unrotated image
@@ -100,34 +87,35 @@ class DisparityMapGenerator:
             x_top_left : x_top_left + cols
         ]
 
-        rotated_float_disp_name = f"3_rotated_float_disparity_level_{level}_reference_{stereo_pair.id_reference}_target_{stereo_pair.id_target}.tif"
-        cv2.imwrite("/opt/data/ossim/output/disparity_maps/"+rotated_float_disp_name, self.disp_array)
+        disp_float32 = self.disp_array.astype(np.float32) / 16.0
+
+        rotated_float_disp_name = f"2_rotated_float_disparity_level_{level}_reference_{stereo_pair.id_reference}_target_{stereo_pair.id_target}.tif"
+        cv2.imwrite("/opt/data/ossim/output/disparity_maps/"+rotated_float_disp_name, disp_float32)
 
         # Convert the array to float64 
-        self.disp_array = self.disp_array.astype(np.float64)
+        self.disp_float64 = self.disp_array.astype(np.float64)
 
-        # Scale the values back to true pixels (/16.0) and convert to meters
-        self.disp_array = ortho_res * (self.disp_array / 16.0) / stereo_pair.mean_conversion_factor
+        # Scale the values back to their true values (/16.0) and convert to meters
+        self.disp_float64 = ortho_res * (self.disp_float64 / 16.0) / stereo_pair.mean_conversion_factor
 
         # Vectorized outlier masking 
         # Any disparity value below this threshold is an occlusion/invalid pixel
         # original: mask_threshold = (min_disp + 0.5 - 1.0) / stereo_pair.mean_conversion_factor
         mask_threshold = ortho_res * (min_disp - 0.5) / stereo_pair.mean_conversion_factor 
-        self.disp_array[self.disp_array < mask_threshold] = -9999.0
+        self.disp_float64[self.disp_float64 < mask_threshold] = -9999.0
 
-        valid_mask = self.disp_array >= -9000        
-        valid_pixels = self.disp_array[valid_mask]
+        valid_mask = self.disp_float64 >= -9000        
+        valid_pixels = self.disp_float64[valid_mask]
         min_val = valid_pixels.min()
         max_val = valid_pixels.max()
-        min_val_5 = np.percentile(valid_pixels, 5)
-        max_val_95 = np.percentile(valid_pixels, 95)
+        min_val_2 = np.percentile(valid_pixels, 2)
+        max_val_98 = np.percentile(valid_pixels, 98)
 
-        print(f"Disparity => Min: {min_val} | Max: {max_val} | 5th percentile: {min_val_5} | 95th percentile: {max_val_95}\n")
+        print(f"Disparity => Min: {min_val} | Max: {max_val} | 2nd percentile: {min_val_2} | 98th percentile: {max_val_98}\n")
 
-        # Cast the metric array to 32-bit float 
-        self.final_disp = self.disp_array.astype(np.float32)
+        self.final_disp = self.disp_float64.astype(np.float32)
 
-        disp_name = f"4_final_disparity_level_{level}_reference_{stereo_pair.id_reference}_target_{stereo_pair.id_target}.tif"
+        disp_name = f"3_final_disparity_level_{level}_reference_{stereo_pair.id_reference}_target_{stereo_pair.id_target}.tif"
         disp_path = f"/opt/data/ossim/output/disparity_maps/{disp_name}"
 
         # Get the path to the original reference ortho image

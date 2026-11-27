@@ -54,13 +54,15 @@ class TiePointsGenerator:
         self.reference_array = clahe.apply(self.reference_array)
         self.target_array = clahe.apply(self.target_array)
 
-        # Feature detection and extraction
-        # In modern OpenCV, ORB computes rotated BRIEF descriptors natively (The legacy code used a 5x5 grid with 500 points each (max 12500 features))
-        orb = cv2.ORB_create(nfeatures=12500)
+        # Feature detection and extraction (ORB keypoints, BRIEF descriptors)
+        # The legacy code used a 5x5 grid with 20 points each (max 500 features); I use 3000 points to get tie points in less textured areas too as GridAdaptedFeatureDetector was removed in OpenCV 3
+        orb = cv2.ORB_create(nfeatures=3000)
+        self.keypoints_reference = orb.detect(self.reference_array, None)
+        self.keypoints_target = orb.detect(self.target_array, None)
 
-        # Detect keypoints and compute descriptors simultaneously
-        self.keypoints_reference, descriptors_reference = orb.detectAndCompute(self.reference_array, None)
-        self.keypoints_target, descriptors_target = orb.detectAndCompute(self.target_array, None)
+        brief = cv2.xfeatures2d.BriefDescriptorExtractor_create(32)
+        self.keypoints_reference, descriptors_reference = brief.compute(self.reference_array, self.keypoints_reference)
+        self.keypoints_target, descriptors_target = brief.compute(self.target_array, self.keypoints_target)
 
         print(f"Features found: {len(self.keypoints_reference)} in reference, {len(self.keypoints_target)} in target") 
 
@@ -69,7 +71,7 @@ class TiePointsGenerator:
             return False
 
         # Match descriptors
-        # I use NORM_HAMMING instead of NORM_L2!
+        # I use NORM_HAMMING instead of NORM_L2, and enable crossCheck!
         matcher = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
         matches = matcher.match(descriptors_reference, descriptors_target)
 
@@ -87,22 +89,22 @@ class TiePointsGenerator:
         print(f"Initial maximum match distance: {max_dist}")
         print(f"Initial minimum match distance: {min_dist}")
 
-        # Perform a numerical binary search (bisection) to find the exact distance threshold that retains 2% of the matches and discards the rest
-        total_reference_features = len(self.keypoints_reference)
+        # Perform a numerical binary search (bisection) to find the exact distance threshold that retains 98% of the matches and discards the rest
+        total_matches = len(matches)
         distance_cutoff_threshold = (max_dist + min_dist) / 2.0
         retained_matches_ratio = 1.0  # placeholder that represents 100%
         search_iter = 0
 
-        while abs(retained_matches_ratio - 0.02) > 0.001 and search_iter <= 200:
+        while abs(retained_matches_ratio - 0.98) > 0.001 and search_iter <= 200:
             retained_matches_count = 0
             for match in matches:
                 if match.distance <= distance_cutoff_threshold:
                     retained_matches_count += 1
             
             # Calculate the ratio of matches we are keeping
-            retained_matches_ratio = retained_matches_count / total_reference_features if total_reference_features > 0 else 0.0
+            retained_matches_ratio = retained_matches_count / total_matches if total_matches > 0 else 0.0
             
-            if retained_matches_ratio >= 0.02:
+            if retained_matches_ratio >= 0.98:
                 # We kept too many matches, so we shrink the threshold ceiling
                 max_dist = distance_cutoff_threshold
             else:
@@ -132,7 +134,7 @@ class TiePointsGenerator:
                 if abs(vertical_parallax) < 100.0:
                     self.good_matches.append(match)
 
-        print(f"Number of good matches after removing the most distant features (98%) and features with vertical parallax in y-axis > 100: {len(self.good_matches)}")
+        print(f"Number of good matches after removing the most distant features (2%) and features with vertical parallax in y-axis > 100: {len(self.good_matches)}")
         print(f"Percentage of points found: {((len(self.good_matches) / len(matches)) * 100.0):.1f}\n")
        
         # The 3-sigma iterative outlier test
@@ -356,7 +358,7 @@ class TiePointsGenerator:
             target_points.append(target_pixel_coords)
 
         # Estimate the quasi-epipolar transformation model
-        self.transformation_matrix = self._estimate_transformation_matrix(target_points, reference_points)
+        self.transformation_matrix = self._estimate_transformation_matrix(reference_points, target_points)
 
         if self.transformation_matrix is None:
             print("ERROR: Transformation matrix cannot be estimated!")
@@ -365,14 +367,17 @@ class TiePointsGenerator:
         # Retrieve the dimensions of the reference image
         h, w = self.reference_array.shape[:2]
 
+        os.makedirs("/opt/data/ossim/output/warped/", exist_ok=True)
+        target_warped_name = f"target_warped_level_{level}_pair_{index_pair}_id_{id_target}.tif"
+        target_unwarped_name = f"target_unwarped_level_{level}_pair_{index_pair}_id_{id_target}.tif"
+        reference_name = f"reference_level_{level}_pair_{index_pair}_id_{id_reference}.tif"
+        cv2.imwrite("/opt/data/ossim/output/warped/"+target_unwarped_name, self.target_array)
+
         # Warp the target image to align with the reference
         self.target_array_warped = cv2.warpAffine(self.target_array, self.transformation_matrix, (w, h))
 
         # Save aligned images
-        os.makedirs("/opt/data/ossim/output/warped/", exist_ok=True)
-        target_name = f"target_aligned_level_{level}_pair_{index_pair}_id_{id_target}.tif"
-        reference_name = f"reference_level_{level}_pair_{index_pair}_id_{id_reference}.tif"
-        cv2.imwrite("/opt/data/ossim/output/warped/"+target_name, self.target_array_warped)
+        cv2.imwrite("/opt/data/ossim/output/warped/"+target_warped_name, self.target_array_warped)
         cv2.imwrite("/opt/data/ossim/output/warped/"+reference_name, self.reference_array)
 
         return True

@@ -78,7 +78,7 @@ class StereoPair:
                 difference_northing = utm_ground_point_target_up.northing - utm_ground_point_reference_up.northing
                 
                 # Rotation angle calculation
-                rotation_angle = math.atan2(difference_northing, difference_easting) * 180 / math.pi
+                rotation_angle = math.atan(difference_northing / difference_easting) * 180 / math.pi
                 angles.append(rotation_angle)
 
                 # Conversion factor calculation

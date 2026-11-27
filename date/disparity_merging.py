@@ -75,12 +75,12 @@ class DisparityMerging:
             rotation_matrix[1, 2] += (bbox_h / 2.0) - center[1]
 
             # Apply the affine warp to both arrays
-            self.reference_array = cv2.warpAffine(self.reference_array, rotation_matrix, (bbox_w, bbox_h))
-            self.target_array = cv2.warpAffine(self.target_array, rotation_matrix, (bbox_w, bbox_h))
+            self.reference_array = cv2.warpAffine(self.reference_array, rotation_matrix, (bbox_w, bbox_h), flags=cv2.INTER_NEAREST)
+            self.target_array = cv2.warpAffine(self.target_array, rotation_matrix, (bbox_w, bbox_h), flags=cv2.INTER_NEAREST)
 
             os.makedirs("/opt/data/ossim/output/rotated_ortho_images/", exist_ok=True)
-            cv2.imwrite(f"/opt/data/ossim/output/rotated_ortho_images/rotated_ortho_image_level_{level}_pair_{n}_reference_{pair.id_reference}.tif", self.reference_array)
-            cv2.imwrite(f"/opt/data/ossim/output/rotated_ortho_images/rotated_ortho_image_level_{level}_pair_{n}_target_{pair.id_target}.tif", self.target_array)
+            cv2.imwrite(f"/opt/data/ossim/output/rotated_ortho_images/rotated_ortho_image_level_{level}_pair_{n}_reference_{pair.id_reference}.png", self.reference_array)
+            cv2.imwrite(f"/opt/data/ossim/output/rotated_ortho_images/rotated_ortho_image_level_{level}_pair_{n}_target_{pair.id_target}.png", self.target_array)
 
             print(f"Rotated ortho images are saved!\n")
 
@@ -93,8 +93,8 @@ class DisparityMerging:
                 continue # Safely skip to the next loop iteration instead of crashing!
 
             disp_map_generator = DisparityMapGenerator()
-            disp_map_generator.execute(self.reference_array_uint8, stereo_tp.target_array_warped, pair, self.ortho_rows, self.ortho_cols, ortho_res, level, self.reference_handler)
-            self.disp_maps.append(disp_map_generator.disp_array)
+            disp_map_generator.execute(stereo_tp.reference_array, stereo_tp.target_array_warped, pair, self.ortho_rows, self.ortho_cols, ortho_res, level, self.reference_handler)
+            self.disp_maps.append(disp_map_generator.disp_float64)
 
         if self.disp_maps:
             # Initialize self.merged_disp as a copy of the first disparity map (Martina's solution)
@@ -128,6 +128,9 @@ class DisparityMerging:
             # Otherwise, we default strictly to the second map (disp_1_clean)
             disp_fused = np.where(error_disp < 5.0, all_maps_average, disp_1_clean)
 
+            # Use the strongest pair
+            # disp_fused = np.copy(valid_arrays[-1])
+
             # Convert NaNs back to the standard -9999.0 NoData value
             self.merged_disp = np.where(np.isnan(disp_fused), -9999.0, disp_fused)
 
@@ -135,7 +138,7 @@ class DisparityMerging:
             # Cast from float64 to float32 for standard GIS TIFF compatibility
             merged_disp_float32 = self.merged_disp.astype(np.float32)
 
-            merged_disp_name = f"5_merged_disparity_level_{level}.tif"
+            merged_disp_name = f"4_merged_disparity_level_{level}.tif"
             merged_disp_path = os.path.join("/opt/data/ossim/output/disparity_maps/", merged_disp_name)
             cv2.imwrite(merged_disp_path, merged_disp_float32)
             
@@ -170,21 +173,6 @@ class DisparityMerging:
 
         reference_geom = self.reference_handler.get_image_geometry()
 
-        # Create an 8-bit visualization of the merged disparity map before adding coarse elevation
-        valid_mask_bool = self.merged_disp >= -9000 
-        valid_mask = valid_mask_bool.astype(np.uint8)
-        min_val, max_val, _, _ = cv2.minMaxLoc(self.merged_disp, mask=valid_mask)
-        diff = max_val - min_val
-        scale = 254.0 / diff if diff > 0 else 1.0        
-
-        merged_disp_computed_0 = np.clip((self.merged_disp - min_val) * scale + 1, 1, 255).astype(np.uint8)
-        merged_disp_computed_0[~valid_mask_bool] = 0
-        
-        debug_name_0 = f"6_merged_disparity_before_elevation_level_{level}.tif"
-        debug_path_0 = os.path.join(args.output_dir, "disparity_maps", debug_name_0)
-        cv2.imwrite(debug_path_0, merged_disp_computed_0)
-        print(f"Saved pre-elevation debug image: {debug_name_0}")
-
         # We loop through every single pixel to add the base terrain elevation 
         h, w = self.merged_disp.shape[:2]
 
@@ -208,19 +196,6 @@ class DisparityMerging:
                 # Fill holes with the coarse DSM (only for intermediate levels, not the last one)
                 elif level != 0:
                     self.merged_disp[i, j] = height_above_msl
-
-        # Create an 8-bit visualization of the merged disparity map after adding coarse elevation
-        min_val, max_val, _, _ = cv2.minMaxLoc(self.merged_disp, mask=valid_mask)
-        diff = max_val - min_val
-        scale = 254.0 / diff if diff > 0 else 1.0        
-
-        merged_disp_computed_1 = np.clip((self.merged_disp - min_val) * scale + 1, 1, 255).astype(np.uint8)
-        merged_disp_computed_1[~valid_mask_bool] = 0
-        
-        debug_name_1 = f"7_merged_disparity_after_elevation_level_{level}.tif"
-        debug_path_1 = os.path.join(args.output_dir, "disparity_maps", debug_name_1)
-        cv2.imwrite(debug_path_1, merged_disp_computed_1)
-        print(f"Saved post-elevation debug image: {debug_name_1}")
 
         # Cast the metric array to 32-bit float 
         self.final_dsm = self.merged_disp.astype(np.float32)
@@ -288,7 +263,7 @@ class DisparityMerging:
             f.write("projection.pixel_scale_units: meters\n")
             f.write(f"projection.pixel_scale_xy: ({pixel_x},{pixel_y})\n")
             f.write("projection.tie_point_units: meters\n")
-            f.write(f"projection.tie_point_xy: ({ul_x},{ul_y})\n")
+            f.write(f"projection.tie_point_xy: ({ul_x + pixel_x / 2},{ul_y - pixel_y / 2})\n") # rasterio gives the pixel corner, OSSIM's .geom expects the pixel centre
             f.write("type: ossimImageGeometry\n")
     
 
@@ -370,15 +345,15 @@ class DisparityMerging:
         if hist_size_remap > 0:
             hist_remap = cv2.calcHist([image], [0], None, [hist_size_remap], [new_min_val, new_max_val])
             
-            hist_w, hist_h = 512, 400
-            bin_w = int(round(hist_w / hist_size_remap)) if hist_size_remap > 0 else 1
-            
+            hist_w, hist_h = max(512, hist_size_remap), 400
+            bin_w = hist_w / hist_size_remap   
+
             hist_image = np.full((hist_h, hist_w, 3), 255, dtype=np.uint8)
             hist_normalized = cv2.normalize(hist_remap, None, 0, hist_image.shape[0], cv2.NORM_MINMAX)
-            
+
             for i in range(1, hist_size_remap):
-                pt1 = (int(bin_w * (i - 1)), int(hist_h - round(float(hist_normalized[i - 1][0]))))
-                pt2 = (int(bin_w * i), int(hist_h - round(float(hist_normalized[i][0]))))
+                pt1 = (int(round(bin_w * (i - 1))), int(hist_h - round(float(hist_normalized[i - 1][0]))))
+                pt2 = (int(round(bin_w * i)), int(hist_h - round(float(hist_normalized[i][0]))))
                 cv2.line(hist_image, pt1, pt2, (240, 40, 30), 1, 8, 0)
                     
             os.makedirs("/opt/data/ossim/output/histograms/", exist_ok=True)        
