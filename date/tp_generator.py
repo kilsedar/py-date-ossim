@@ -368,9 +368,9 @@ class TiePointsGenerator:
         h, w = self.reference_array.shape[:2]
 
         os.makedirs("/opt/data/ossim/output/warped/", exist_ok=True)
-        target_unwarped_name = f"target_unwarped_level_{level}_pair_{index_pair}_id_{id_target}.tif"
-        target_warped_name = f"target_warped_level_{level}_pair_{index_pair}_id_{id_target}.tif"
-        reference_name = f"reference_level_{level}_pair_{index_pair}_id_{id_reference}.tif"
+        target_unwarped_name = f"target_unwarped_level_{level}_pair_{index_pair}_id_{id_target}.png"
+        target_warped_name = f"target_warped_level_{level}_pair_{index_pair}_id_{id_target}.png"
+        reference_name = f"reference_level_{level}_pair_{index_pair}_id_{id_reference}.png"
         cv2.imwrite("/opt/data/ossim/output/warped/"+target_unwarped_name, self.target_array)
         cv2.imwrite("/opt/data/ossim/output/warped/"+reference_name, self.reference_array)
 
