@@ -55,7 +55,7 @@ class TiePointsGenerator:
         self.target_array = clahe.apply(self.target_array)
 
         # Feature detection and extraction (ORB keypoints, BRIEF descriptors)
-        # The legacy code used a 5x5 grid with 20 points each (max 500 features); I use 3000 points to get tie points in less textured areas too as GridAdaptedFeatureDetector was removed in OpenCV 3
+        # The legacy code used a 5x5 grid with 20 points each (max 500 features); I use 3000 points to get tie points in less textured areas too, as GridAdaptedFeatureDetector was removed in OpenCV 3
         orb = cv2.ORB_create(nfeatures=3000)
         self.keypoints_reference = orb.detect(self.reference_array, None)
         self.keypoints_target = orb.detect(self.target_array, None)
@@ -358,7 +358,7 @@ class TiePointsGenerator:
             target_points.append(target_pixel_coords)
 
         # Estimate the quasi-epipolar transformation model
-        self.transformation_matrix = self._estimate_transformation_matrix(reference_points, target_points)
+        self.transformation_matrix = self._estimate_transformation_matrix(target_points, reference_points)
 
         if self.transformation_matrix is None:
             print("ERROR: Transformation matrix cannot be estimated!")
@@ -368,16 +368,14 @@ class TiePointsGenerator:
         h, w = self.reference_array.shape[:2]
 
         os.makedirs("/opt/data/ossim/output/warped/", exist_ok=True)
-        target_warped_name = f"target_warped_level_{level}_pair_{index_pair}_id_{id_target}.tif"
         target_unwarped_name = f"target_unwarped_level_{level}_pair_{index_pair}_id_{id_target}.tif"
+        target_warped_name = f"target_warped_level_{level}_pair_{index_pair}_id_{id_target}.tif"
         reference_name = f"reference_level_{level}_pair_{index_pair}_id_{id_reference}.tif"
         cv2.imwrite("/opt/data/ossim/output/warped/"+target_unwarped_name, self.target_array)
-
-        # Warp the target image to align with the reference
-        self.target_array_warped = cv2.warpAffine(self.target_array, self.transformation_matrix, (w, h))
-
-        # Save aligned images
-        cv2.imwrite("/opt/data/ossim/output/warped/"+target_warped_name, self.target_array_warped)
         cv2.imwrite("/opt/data/ossim/output/warped/"+reference_name, self.reference_array)
 
+        # Warp the target image to align it with the reference image and save it
+        self.target_array_warped = cv2.warpAffine(self.target_array, self.transformation_matrix, (w, h))
+        cv2.imwrite("/opt/data/ossim/output/warped/"+target_warped_name, self.target_array_warped)
+        
         return True
