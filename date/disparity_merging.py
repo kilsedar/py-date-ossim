@@ -140,9 +140,32 @@ class DisparityMerging:
 
             merged_disp_name = f"4_merged_disparity_level_{level}.tif"
             merged_disp_path = os.path.join("/opt/data/ossim/output/disparity_maps/", merged_disp_name)
-            cv2.imwrite(merged_disp_path, merged_disp_float32)
+
+            reference_image_path = stereo_pairs_list[-1].ortho_reference_path
+
+            with rasterio.open(reference_image_path) as ref:
+                src_crs = ref.crs
+                src_transform = ref.transform
+
+            profile = {
+                "driver": "GTiff",
+                "height": merged_disp_float32.shape[0],
+                "width": merged_disp_float32.shape[1],
+                "count": 1,
+                "dtype": "float32",
+                "crs": src_crs,
+                "transform": src_transform,
+                "nodata": -9999.0,
+                "compress": "lzw",
+                "tiled": True,
+                "blockxsize": 256,
+                "blockysize": 256,
+            }
+
+            with rasterio.open(merged_disp_path, "w", **profile) as dst:
+                dst.write(merged_disp_float32, 1)            
             
-            print(f"Saved fused disparity map for level {level}: {merged_disp_name}\n")
+            print(f"Saved merged disparity map for level {level}: {merged_disp_name}\n")
 
             return True
         else:
@@ -205,13 +228,11 @@ class DisparityMerging:
         with rasterio.open(reference_image_path) as ref:
             src_crs = ref.crs
             src_transform = ref.transform
-            width = ref.width
-            height = ref.height
 
         profile = {
             "driver": "GTiff",
-            "height": height,
-            "width": width,
+            "height": self.final_dsm.shape[0],
+            "width": self.final_dsm.shape[1],
             "count": 1,
             "dtype": "float32",
             "crs": src_crs,

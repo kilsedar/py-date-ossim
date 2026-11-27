@@ -124,13 +124,11 @@ class DisparityMapGenerator:
         with rasterio.open(reference_image_path) as ref:
             src_crs = ref.crs
             src_transform = ref.transform
-            width = ref.width
-            height = ref.height
 
         profile = {
             "driver": "GTiff",
-            "height": height,
-            "width": width,
+            "height": self.final_disp.shape[0],
+            "width": self.final_disp.shape[1],
             "count": 1,
             "dtype": "float32",
             "crs": src_crs,
@@ -145,8 +143,4 @@ class DisparityMapGenerator:
         with rasterio.open(disp_path, "w", **profile) as dst:
             dst.write(self.final_disp, 1)
 
-        geom_path = os.path.splitext(disp_path)[0] + ".geom"
-        reference_geom = reference_handler.get_image_geometry()
-        reference_geom.save_to_file(geom_path)
-
-        print(f"Metric disparity map is saved and georeferenced: {disp_name}\n")
+        print(f"Metric disparity map is georeferenced and saved: {disp_name}\n")
