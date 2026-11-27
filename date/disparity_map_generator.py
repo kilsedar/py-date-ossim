@@ -143,4 +143,7 @@ class DisparityMapGenerator:
         with rasterio.open(disp_path, "w", **profile) as dst:
             dst.write(self.final_disp, 1)
 
+        geom_path = os.path.splitext(disp_path)[0] + ".geom"
+        reference_handler.get_image_geometry().save_to_file(geom_path)
+
         print(f"Metric disparity map is georeferenced and saved: {disp_name}\n")

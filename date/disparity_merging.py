@@ -163,7 +163,10 @@ class DisparityMerging:
             }
 
             with rasterio.open(merged_disp_path, "w", **profile) as dst:
-                dst.write(merged_disp_float32, 1)            
+                dst.write(merged_disp_float32, 1)  
+
+            geom_path = os.path.splitext(merged_disp_path)[0] + ".geom"
+            self.reference_handler.get_image_geometry().save_to_file(geom_path)          
             
             print(f"Saved merged disparity map for level {level}: {merged_disp_name}\n")
 
