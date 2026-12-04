@@ -8,7 +8,9 @@ import pyossim
 from .stereo_pair import StereoPair 
 
 class DisparityMapGenerator:
-    def __init__(self):
+    def __init__(self, output_dir: str):
+        self.output_dir: str = output_dir
+
         self.disp_array: np.ndarray | None = None
         self.disp_float64: np.ndarray | None = None
         self.final_disp: np.ndarray | None = None     
@@ -28,7 +30,7 @@ class DisparityMapGenerator:
 
         sgbm = cv2.StereoSGBM_create(
             minDisparity=min_disp, # This can be negative, with a conversion factor of 1, use -16*2 (search start) 
-            numDisparities=16, # This must be a multiple of 16, try also 64 (maximum disparity - minimum disparity)
+            numDisparities=32, # This must be a multiple of 16, try also 64 (maximum disparity - minimum disparity)
             blockSize=sad_window_size, 
             P1=p1,
             P2=p2,
@@ -50,9 +52,12 @@ class DisparityMapGenerator:
         disp_float32 = self.disp_array.astype(np.float32) / 16.0
 
         # Save the sub-pixel disparity map
-        os.makedirs("/opt/data/ossim/output/disparity_maps/", exist_ok=True)
+        disp_dir = os.path.join(self.output_dir, "disparity_maps")
+        os.makedirs(disp_dir, exist_ok=True)
+
         float_disp_name = f"1_float_disparity_level_{level}_reference_{stereo_pair.id_reference}_target_{stereo_pair.id_target}.tif"
-        cv2.imwrite("/opt/data/ossim/output/disparity_maps/"+float_disp_name, disp_float32)
+        float_disp_path = os.path.join(disp_dir, float_disp_name)
+        cv2.imwrite(float_disp_path, disp_float32)
 
         print(f"Float disparity maps are saved!\n")
 
@@ -90,7 +95,8 @@ class DisparityMapGenerator:
         disp_float32 = self.disp_array.astype(np.float32) / 16.0
 
         rotated_float_disp_name = f"2_rotated_float_disparity_level_{level}_reference_{stereo_pair.id_reference}_target_{stereo_pair.id_target}.tif"
-        cv2.imwrite("/opt/data/ossim/output/disparity_maps/"+rotated_float_disp_name, disp_float32)
+        rotated_float_disp_path = os.path.join(disp_dir, rotated_float_disp_name)
+        cv2.imwrite(rotated_float_disp_path, disp_float32)
 
         # Convert the array to float64 
         self.disp_float64 = self.disp_array.astype(np.float64)
@@ -115,8 +121,8 @@ class DisparityMapGenerator:
 
         self.final_disp = self.disp_float64.astype(np.float32)
 
-        disp_name = f"3_final_disparity_level_{level}_reference_{stereo_pair.id_reference}_target_{stereo_pair.id_target}.tif"
-        disp_path = f"/opt/data/ossim/output/disparity_maps/{disp_name}"
+        float_disp_name = f"3_final_disparity_level_{level}_reference_{stereo_pair.id_reference}_target_{stereo_pair.id_target}.tif"
+        float_disp_path = os.path.join(disp_dir, float_disp_name)
 
         # Get the path to the original reference ortho image
         reference_image_path = stereo_pair.ortho_reference_path        
@@ -140,10 +146,10 @@ class DisparityMapGenerator:
             "blockysize": 256,
         }
 
-        with rasterio.open(disp_path, "w", **profile) as dst:
+        with rasterio.open(float_disp_path, "w", **profile) as dst:
             dst.write(self.final_disp, 1)
 
-        geom_path = os.path.splitext(disp_path)[0] + ".geom"
+        geom_path = os.path.splitext(float_disp_path)[0] + ".geom"
         reference_handler.get_image_geometry().save_to_file(geom_path)
 
-        print(f"Metric disparity map is georeferenced and saved: {disp_name}\n")
+        print(f"Metric disparity map is georeferenced and saved: {float_disp_name}\n")

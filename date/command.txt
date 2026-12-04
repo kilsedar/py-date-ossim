@@ -12,3 +12,11 @@ python3 -m date.main date/input_images_configuration.txt /opt/data/ossim/output 
 
 Very small area:
 python3 -m date.main date/input_images_configuration.txt /opt/data/ossim/output dsm --number-levels 3 --meters 1 --cut-extent-ll 46.053 46.056 11.123 11.128
+
+
+Validation (extents to be confirmed later):
+python3 -m date.main date/input_images_configuration_pair_1.txt /opt/data/ossim/output_pair_1 dsm --number-levels 3 --meters 1 --cut-extent-ll 46.033 46.084 11.055 11.132
+
+python3 -m date.main date/input_images_configuration_pair_2.txt /opt/data/ossim/output_pair_2 dsm --number-levels 3 --meters 1 --cut-extent-ll 46.033 46.084 11.055 11.132
+
+python3 -m date.main date/input_images_configuration_pair_3.txt /opt/data/ossim/output_pair_3 dsm --number-levels 3 --meters 1 --cut-extent-ll 46.033 46.084 11.055 11.132

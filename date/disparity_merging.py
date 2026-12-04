@@ -10,7 +10,9 @@ from .tp_generator import TiePointsGenerator
 from .disparity_map_generator import DisparityMapGenerator
 
 class DisparityMerging:
-    def __init__(self):
+    def __init__(self, output_dir: str):
+        self.output_dir: str = output_dir
+
         # OpenCV matrices (cv::Mat) become NumPy arrays in Python
         self.disp_maps: list[np.ndarray] = []  
         self.merged_disp: np.ndarray | None = None   
@@ -78,68 +80,42 @@ class DisparityMerging:
             self.reference_array = cv2.warpAffine(self.reference_array, rotation_matrix, (bbox_w, bbox_h))
             self.target_array = cv2.warpAffine(self.target_array, rotation_matrix, (bbox_w, bbox_h))
 
-            os.makedirs("/opt/data/ossim/output/rotated_ortho_images/", exist_ok=True)
-            cv2.imwrite(f"/opt/data/ossim/output/rotated_ortho_images/rotated_ortho_image_level_{level}_pair_{n}_reference_{pair.id_reference}.png", self.reference_array)
-            cv2.imwrite(f"/opt/data/ossim/output/rotated_ortho_images/rotated_ortho_image_level_{level}_pair_{n}_target_{pair.id_target}.png", self.target_array)
+            rotated_ortho_dir = os.path.join(self.output_dir, "rotated_ortho_images")
+            os.makedirs(rotated_ortho_dir, exist_ok=True)
+
+            rotated_reference_name = f"rotated_ortho_image_level_{level}_pair_{n}_reference_{pair.id_reference}.png"
+            rotated_reference_path = os.path.join(rotated_ortho_dir, rotated_reference_name)
+            cv2.imwrite(rotated_reference_path, self.reference_array)
+
+            rotated_target_name = f"rotated_ortho_image_level_{level}_pair_{n}_target_{pair.id_target}.png"
+            rotated_target_path = os.path.join(rotated_ortho_dir, rotated_target_name)
+            cv2.imwrite(rotated_target_path, self.target_array)
 
             print(f"Rotated ortho images are saved!\n")
 
             self._image_conversion_to_uint8(pair.id_reference, pair.id_target, level)
 
-            stereo_tp = TiePointsGenerator(self.reference_array_uint8, self.target_array_uint8)
+            stereo_tp = TiePointsGenerator(self.reference_array_uint8, self.target_array_uint8, self.output_dir)
             alignment_success = stereo_tp.execute(n, pair.id_reference, pair.id_target, level)
             if not alignment_success:
                 print(f"WARNING: Image alignment has failed for pair {pair.id_reference} & {pair.id_target} at level {level}. Skipping disparity generation...")
                 continue # Safely skip to the next loop iteration instead of crashing!
 
-            disp_map_generator = DisparityMapGenerator()
+            disp_map_generator = DisparityMapGenerator(self.output_dir)
             disp_map_generator.execute(stereo_tp.reference_array, stereo_tp.target_array_warped, pair, self.ortho_rows, self.ortho_cols, ortho_res, level, self.reference_handler)
             self.disp_maps.append(disp_map_generator.disp_float64)
 
         if self.disp_maps:
-            # Initialize self.merged_disp as a copy of the first disparity map (Martina's solution)
-            # self.merged_disp = np.copy(self.disp_maps[0])
-
-            min_rows = min(disp_map.shape[0] for disp_map in self.disp_maps)
-            min_cols = min(disp_map.shape[1] for disp_map in self.disp_maps)
-
-            # Convert the -9999.0 NoData values to NaNs to do math easily
-            valid_arrays = []
-            for disp_map in self.disp_maps:
-                # Crop to the common size to guarantee homogeneous shapes 
-                disp_map_cropped = disp_map[:min_rows, :min_cols]
-                disp_map_nan = np.where(disp_map_cropped == -9999.0, np.nan, disp_map_cropped)
-                valid_arrays.append(disp_map_nan)
-
-            # Compute the average across all disparity maps, safely ignoring NaNs 
-            # This combines the data from all 3 images
-            # Replaced with the following block!
-            # disp_fused = np.nanmean(valid_arrays, axis=0) 
-
-            # Extract the first two maps for error calculation
-            disp_0_clean = valid_arrays[0]
-            disp_1_clean = valid_arrays[1]
-            error_disp = np.abs(disp_0_clean - disp_1_clean)
-
-            all_maps_average = np.nanmean(valid_arrays, axis=0)
-
-            # Vectorized conditional fusion 
-            # If the difference is < 5 meters, we use the average of all maps
-            # Otherwise, we default strictly to the second map (disp_1_clean)
-            disp_fused = np.where(error_disp < 5.0, all_maps_average, disp_1_clean)
-
-            # Use the strongest pair
-            # disp_fused = np.copy(valid_arrays[-1])
-
-            # Convert NaNs back to the standard -9999.0 NoData value
-            self.merged_disp = np.where(np.isnan(disp_fused), -9999.0, disp_fused)
+            # Initialize self.merged_disp as the first disparity map, which is used for testing pairs individually, as each pair has a single disparity map
+            # Merging across pairs is still to be implemented; with several pairs, only the first one is used
+            self.merged_disp = self.disp_maps[0]
 
             # Save the final fused disparity map 
             # Cast from float64 to float32 for standard GIS TIFF compatibility
             merged_disp_float32 = self.merged_disp.astype(np.float32)
 
             merged_disp_name = f"4_merged_disparity_level_{level}.tif"
-            merged_disp_path = os.path.join("/opt/data/ossim/output/disparity_maps/", merged_disp_name)
+            merged_disp_path = os.path.join(self.output_dir, "disparity_maps", merged_disp_name)
 
             reference_image_path = stereo_pairs_list[-1].ortho_reference_path
 
@@ -182,9 +158,11 @@ class DisparityMerging:
         """
         print(f"Computing DSM for level {level}...")
 
+        dsm_name = f"{args.output_filename}.tif"
+
         # Delete the old temporary DSM from the previous pyramid level
         temp_dsm_dir = os.path.join(args.output_dir, "temp_dsm")
-        temp_dsm_path = os.path.join(temp_dsm_dir, f"{args.output_filename}.tif")        
+        temp_dsm_path = os.path.join(temp_dsm_dir, dsm_name)        
         if os.path.exists(temp_dsm_path):
             os.remove(temp_dsm_path)
             print(f"Old temporary DSM is removed: {temp_dsm_path}")        
@@ -195,7 +173,7 @@ class DisparityMerging:
         else:
             dsm_dir = temp_dsm_dir
 
-        dsm_path = os.path.join(dsm_dir, f"{args.output_filename}.tif")
+        dsm_path = os.path.join(dsm_dir, dsm_name)
 
         reference_geom = self.reference_handler.get_image_geometry()
 
@@ -379,10 +357,13 @@ class DisparityMerging:
                 pt1 = (int(round(bin_w * (i - 1))), int(hist_h - round(float(hist_normalized[i - 1][0]))))
                 pt2 = (int(round(bin_w * i)), int(hist_h - round(float(hist_normalized[i][0]))))
                 cv2.line(hist_image, pt1, pt2, (240, 40, 30), 1, 8, 0)
-                    
-            os.makedirs("/opt/data/ossim/output/histograms/", exist_ok=True)        
-            histogram_image_name = f"histogram_level_{level}_image_id_{image_id}.png"
-            cv2.imwrite("/opt/data/ossim/output/histograms/"+histogram_image_name, hist_image)
+
+            hist_dir = os.path.join(self.output_dir, "histograms")
+            os.makedirs(hist_dir, exist_ok=True)
+
+            hist_image_name = f"histogram_level_{level}_image_id_{image_id}.png"
+            hist_image_path = os.path.join(hist_dir, hist_image_name)
+            cv2.imwrite(hist_image_path, hist_image)
 
         return new_min_val, new_max_val
 

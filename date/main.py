@@ -181,11 +181,14 @@ def main():
         for n in range(int(images_number)):
             kwl["image0.file"] = images_list[n].raw_image_path
 
+            ortho_dir = os.path.join(args.output_dir, "ortho_images")
+            os.makedirs(ortho_dir, exist_ok=True)
+
             raw_image_id = images_list[n].raw_image_id
-            ortho_file_name = f"ortho_image_level_{l}_id_{raw_image_id}.tif"
-            ortho_file_path = os.path.join(args.output_dir, "ortho_images", ortho_file_name)
-            ortho_images_dict[raw_image_id] = ortho_file_path
-            kwl["output_file"] = ortho_file_path
+            ortho_image_name = f"ortho_image_level_{l}_id_{raw_image_id}.tif"
+            ortho_image_path = os.path.join(ortho_dir, ortho_image_name)
+            ortho_images_dict[raw_image_id] = ortho_image_path
+            kwl["output_file"] = ortho_image_path
 
             print(f"Keyword list for orthorectification: {kwl}")
 
@@ -198,7 +201,7 @@ def main():
             pair.ortho_reference_path = ortho_images_dict[str(pair.id_reference)]
             pair.ortho_target_path = ortho_images_dict[str(pair.id_target)]
 
-        merged_disp = DisparityMerging()
+        merged_disp = DisparityMerging(args.output_dir)
         success = merged_disp.execute(stereo_pairs_list, l, ortho_res)
         if success:
             merged_disp.compute_dsm(args, elev, stereo_pairs_list, l) 

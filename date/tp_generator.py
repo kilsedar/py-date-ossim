@@ -5,7 +5,9 @@ import numpy as np
 import cv2
 
 class TiePointsGenerator:
-    def __init__(self, reference_array: np.ndarray, target_array: np.ndarray):
+    def __init__(self, reference_array: np.ndarray, target_array: np.ndarray, output_dir: str):
+        self.output_dir: str = output_dir
+
         self.reference_array: np.ndarray = reference_array
         self.target_array: np.ndarray = target_array
         self.target_array_warped: np.ndarray | None = None
@@ -224,9 +226,12 @@ class TiePointsGenerator:
             flags=cv2.DrawMatchesFlags_NOT_DRAW_SINGLE_POINTS
         )
 
-        os.makedirs("/opt/data/ossim/output/tie_points/", exist_ok=True)
+        tp_dir = os.path.join(self.output_dir, "tie_points")
+        os.makedirs(tp_dir, exist_ok=True)
+
         tp_image_name = f"tp_level_{level}_reference_{id_reference}_target_{id_target}.png"
-        cv2.imwrite("/opt/data/ossim/output/tie_points/"+tp_image_name, image_matches)
+        tp_image_path = os.path.join(tp_dir, tp_image_name)
+        cv2.imwrite(tp_image_path, image_matches)
         
         print(f"Tie points visualization is saved!\n")
 
@@ -367,15 +372,22 @@ class TiePointsGenerator:
         # Retrieve the dimensions of the reference image
         h, w = self.reference_array.shape[:2]
 
-        os.makedirs("/opt/data/ossim/output/warped/", exist_ok=True)
+        warped_dir = os.path.join(self.output_dir, "warped")
+        os.makedirs(warped_dir, exist_ok=True)
+
         target_unwarped_name = f"target_unwarped_level_{level}_pair_{index_pair}_id_{id_target}.png"
+        target_unwarped_path = os.path.join(warped_dir, target_unwarped_name)       
+        cv2.imwrite(target_unwarped_path, self.target_array)
+
+        reference_name = f"reference_level_{level}_pair_{index_pair}_id_{id_reference}.png"     
+        reference_path = os.path.join(warped_dir, reference_name)        
+        cv2.imwrite(reference_path, self.reference_array)
+
         target_warped_name = f"target_warped_level_{level}_pair_{index_pair}_id_{id_target}.png"
-        reference_name = f"reference_level_{level}_pair_{index_pair}_id_{id_reference}.png"
-        cv2.imwrite("/opt/data/ossim/output/warped/"+target_unwarped_name, self.target_array)
-        cv2.imwrite("/opt/data/ossim/output/warped/"+reference_name, self.reference_array)
+        target_warped_path = os.path.join(warped_dir, target_warped_name)
 
         # Warp the target image to align it with the reference image and save it
         self.target_array_warped = cv2.warpAffine(self.target_array, self.transformation_matrix, (w, h))
-        cv2.imwrite("/opt/data/ossim/output/warped/"+target_warped_name, self.target_array_warped)
+        cv2.imwrite(target_warped_path, self.target_array_warped)
         
         return True

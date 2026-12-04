@@ -1,3 +1,4 @@
+import os
 import math
 import pyossim
 
@@ -49,7 +50,12 @@ class StereoPair:
         delta_J = image_size.y // (grid +1)
         print(f"Delta J: {delta_J}")
 
-        epipolar_direction_logs = open("date/logs/epipolar_direction.txt", "w")
+        logs_dir = os.path.join("date", "logs")
+        os.makedirs(logs_dir, exist_ok=True)
+
+        epipolar_direction_logs_path = os.path.join(logs_dir, "epipolar_direction.txt")
+        epipolar_direction_logs = open(epipolar_direction_logs_path, "w")
+
         angles = []
         conversion_factors = []
 
