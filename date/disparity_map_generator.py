@@ -121,8 +121,8 @@ class DisparityMapGenerator:
 
         self.final_disp = self.disp_float64.astype(np.float32)
 
-        float_disp_name = f"3_final_disparity_level_{level}_reference_{stereo_pair.id_reference}_target_{stereo_pair.id_target}.tif"
-        float_disp_path = os.path.join(disp_dir, float_disp_name)
+        final_disp_name = f"3_final_disparity_level_{level}_reference_{stereo_pair.id_reference}_target_{stereo_pair.id_target}.tif"
+        final_disp_path = os.path.join(disp_dir, final_disp_name)
 
         # Get the path to the original reference ortho image
         reference_image_path = stereo_pair.ortho_reference_path        
@@ -146,10 +146,10 @@ class DisparityMapGenerator:
             "blockysize": 256,
         }
 
-        with rasterio.open(float_disp_path, "w", **profile) as dst:
+        with rasterio.open(final_disp_path, "w", **profile) as dst:
             dst.write(self.final_disp, 1)
 
-        geom_path = os.path.splitext(float_disp_path)[0] + ".geom"
+        geom_path = os.path.splitext(final_disp_path)[0] + ".geom"
         reference_handler.get_image_geometry().save_to_file(geom_path)
 
-        print(f"Metric disparity map is georeferenced and saved: {float_disp_name}\n")
+        print(f"Metric disparity map is georeferenced and saved: {final_disp_name}\n")
